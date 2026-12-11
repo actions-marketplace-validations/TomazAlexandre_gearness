@@ -74,7 +74,7 @@ npx gearness install    # Claude Code hook + pre-commit + MCP server, so agents 
 npx gearness boundaries suggest --write   # lock in the architecture you already have
 ```
 
-Requires Node.js 18+ on Linux, macOS or Windows. Detects Node, Python, Go, Java, Rust and .NET projects,
+Requires Node.js 22+ on Linux, macOS or Windows. Detects Node, Python, Go, Java, Rust and .NET projects,
 plus Makefile, justfile and Taskfile targets. Monorepo? `npx gearness init --workspaces`.
 
 ## What `init` creates
@@ -89,6 +89,8 @@ plus Makefile, justfile and Taskfile targets. Monorepo? `npx gearness init --wor
 | `.github/workflows/gearness.yml` | CI gate: lint + minimum score |
 | `CLAUDE.md`, `.cursor/rules/gearness.mdc`, `.github/copilot-instructions.md`, … | Generated adapters for the agents you use (Claude Code, Cursor, Copilot, Gemini CLI, Windsurf, Cline; Codex reads `AGENTS.md` natively) |
 
+If `AGENTS.md` does not exist yet, `init` copies the content of any hand-written `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules`, `GEMINI.md` or `.windsurfrules` into it (under "Imported instructions") and regenerates those files as adapters, so keep your own edits in `AGENTS.md` from then on. If `AGENTS.md` already exists it is kept as it is and hand-written adapter files are left alone.
+
 ## Commands
 
 | Command | What it does |
@@ -100,8 +102,9 @@ plus Makefile, justfile and Taskfile targets. Monorepo? `npx gearness init --wor
 | `gearness ratchet add` | Record an agent failure and the guardrail that now prevents it |
 | `gearness ratchet list` | Show the ratchet log and the share of mechanical guardrails |
 | `gearness check [files]` | Fast check of changed files. `--staged` for pre-commit, `--hook claude` for Claude Code |
-| `gearness install` | Wire hooks and the MCP server into the repo. `--only`, `--command`, `--uninstall` |
-| `gearness guard --host <agent>` | Agent hook: refuse edits to `protected` paths before they happen. Claude Code; experimental for Cursor and Codex |
+| `gearness install` | Wire hooks and the MCP server into the repo. `--only`, `--command`, `--uninstall`, `--guard-shell` (also refuse shell writes to `protected` files) |
+| `gearness guard --host <agent>` | Agent hook: refuse edits to `protected` paths before they happen. Claude Code (verified in the real agent); experimental for Cursor and Codex |
+| `gearness guard check <path...>` | Would the guard refuse an edit to these paths? Shows the matching `protected` glob. `--command "<shell>"` for a shell command, `--json`; exit 1 if any is protected |
 | `gearness mcp` | MCP server (stdio) so agents can query the harness while they work |
 | `gearness eval` | Run eval tasks against an agent. `--runs`, `--parallel`, `--baseline <ref>`, `--agent`, `--min-pass-rate` |
 | `gearness eval new <id>` / `list` / `report` | Scaffold, list tasks, or show the pass-rate trend |
@@ -153,6 +156,8 @@ gearness: this change breaks the repository's harness rules.
 …and fixes it before moving on. Through the MCP server, agents can also ask `harness_can_import` before writing an
 import and `harness_check_files` before declaring a task done. See [docs/integrations.md](docs/integrations.md).
 
+`install` rewrites the JSON config files it edits (`.claude/settings.json`, `.mcp.json`, …) with 2-space indentation, so comments are not kept and a short array may be spread over several lines. Your own settings are preserved; only the formatting changes.
+
 ## Infer the architecture you already have
 
 ```text
@@ -168,7 +173,7 @@ layers above them" for every one-directional dependency, verifies each proposal 
 cycles instead of hiding them. `--strict` freezes the whole graph, so an agent cannot add a new coupling (or skip a
 layer) without a deliberate change to `harness.yaml`. Tests are exempt automatically. `gearness graph --markdown`
 renders it as a Mermaid diagram with violations in red.
-See [docs/architecture.md](docs/architecture.md).
+See [docs/configuration.md](docs/configuration.md#boundaries).
 
 ## Context X-ray
 
@@ -300,6 +305,7 @@ gates:
 - [x] Architecture inference and graph, context X-ray, learning loop, regression gate, rename-aware doc fixes
 - [ ] Official rule presets (Next.js, Django, Spring, Go services)
 - [x] `protected` paths refused before the edit: Claude Code hook, plus experimental Cursor and Codex hooks (`install --only cursor|codex`)
+- [x] Claude Code hook (including `guard --shell`) verified against a real Claude Code, headless, on Windows (`npm run e2e:claude`)
 - [ ] Gemini CLI hook, and confirming the Cursor and Codex hooks inside the real agents
 - [ ] Optional LLM-assisted plugins (suggest a guardrail for a ratchet entry, draft ARCHITECTURE.md)
 
@@ -315,10 +321,21 @@ The demo creates a small layered app, infers and freezes its architecture, insta
 agent importing the database from the UI (caught instantly, twice), learns a rule from it, and prints the graph,
 the context X-ray and the score.
 
+## Security and stability
+
+- Found a vulnerability? Please report it privately: see [SECURITY.md](SECURITY.md).
+- What semantic versioning covers, what is experimental and how Node.js versions are supported: see [docs/STABILITY.md](docs/STABILITY.md).
+
 ## Contributing
 
 Issues and PRs welcome - see [CONTRIBUTING.md](CONTRIBUTING.md). This repository is harnessed with gearness itself:
 start with [AGENTS.md](AGENTS.md).
+
+## Sponsors
+
+gearness is free, MIT-licensed and maintained in my spare time. If it saves your team time or keeps an agent
+away from files it should not touch, consider [sponsoring the project](https://github.com/sponsors/TomazAlexandre). Sponsorship pays for the time that
+goes into new presets, agent hooks and releases, and companies can get help setting up their harness.
 
 ## License
 

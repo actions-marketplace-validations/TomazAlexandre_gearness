@@ -92,17 +92,21 @@ function combine(results: ReturnType<typeof upsertGroup>[]): "added" | "updated"
  * PreToolUse: refuses edits to `protected` paths; installed only while the harness protects something, so a project that
  * does not use the feature pays for no extra process per edit.
  */
-function installClaude(cwd: string, cmd: string, remove: boolean, guard: boolean): InstallAction {
+function installClaude(cwd: string, cmd: string, remove: boolean, guard: boolean, shell = false): InstallAction {
   const rel = ".claude/settings.json";
   const file = path.join(cwd, rel);
   const settings = readJson(file);
   const hooks = (settings.hooks ?? {}) as Record<string, HookGroup[]>;
   const post: HookGroup = { matcher: "Edit|MultiEdit|Write", hooks: [{ type: "command", command: `${cmd} check --hook claude`, timeout: 60 }] };
-  const pre: HookGroup = { matcher: "Edit|MultiEdit|Write|NotebookEdit", hooks: [{ type: "command", command: `${cmd} guard --host claude`, timeout: 30 }] };
+  const pre: HookGroup = { matcher: shell ? "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell" : "Edit|MultiEdit|Write|NotebookEdit", hooks: [{ type: "command", command: `${cmd} guard --host claude${shell ? " --shell" : ""}`, timeout: 30 }] };
   const action = combine([upsertGroup(hooks, "PostToolUse", remove ? null : post), upsertGroup(hooks, "PreToolUse", remove || !guard ? null : pre)]);
   if (action === "unchanged") return { integration: "claude", file: rel, action };
   settings.hooks = hooks;
   if (!Object.keys(hooks).length) delete settings.hooks;
+  if (remove && !Object.keys(settings).length) {
+      removeFile(file);
+      return { integration: "claude", file: rel, action };
+    }
   writeJson(file, settings);
   return { integration: "claude", file: rel, action };
 }
@@ -188,7 +192,7 @@ function installGit(cwd: string, cmd: string, remove: boolean): InstallAction {
     if (!isOurs(text)) return { integration: "git", file: rel, action: "unchanged" };
     const rest = text!.split("\n").filter((l) => !isOurs(l) && l !== "# gearness").join("\n");
     if (/^(#!.*\n?)?\s*$/.test(rest)) fs.rmSync(file);
-    else writeFile(file, rest);
+    else writeFile(file, `${rest.trimEnd()}\n`);
     return { integration: "git", file: rel, action: "removed" };
   }
   if (isOurs(text)) {
@@ -217,7 +221,12 @@ function installMcp(cwd: string, config: HarnessConfig, cmd: string, remove: boo
     if (remove) {
       if (!had) return { integration: "mcp" as const, file: rel, action: "unchanged" as const };
       delete servers.gearness;
-      data[key] = servers;
+      if (Object.keys(servers).length) data[key] = servers;
+      else delete data[key];
+      if (!Object.keys(data).length) {
+        removeFile(file);
+        return { integration: "mcp", file: rel, action: "removed" };
+      }
       writeJson(file, data);
       return { integration: "mcp" as const, file: rel, action: "removed" as const };
     }
@@ -228,11 +237,11 @@ function installMcp(cwd: string, config: HarnessConfig, cmd: string, remove: boo
   });
 }
 
-export function install(cwd: string, config: HarnessConfig, opts: { only?: Integration[]; command?: string; remove?: boolean } = {}): InstallAction[] {
+export function install(cwd: string, config: HarnessConfig, opts: { only?: Integration[]; command?: string; remove?: boolean; shell?: boolean } = {}): InstallAction[] {
   const cmd = opts.command ?? defaultCommand(cwd);
   const only = opts.only ?? DEFAULT_INTEGRATIONS;
   const out: InstallAction[] = [];
-  if (only.includes("claude")) out.push(installClaude(cwd, cmd, !!opts.remove, config.protected.length > 0));
+  if (only.includes("claude")) out.push(installClaude(cwd, cmd, !!opts.remove, config.protected.length > 0, !!opts.shell));
   if (only.includes("cursor")) out.push(installCursor(cwd, cmd, !!opts.remove));
   if (only.includes("codex")) out.push(installCodex(cwd, cmd, !!opts.remove));
   if (only.includes("git")) out.push(installGit(cwd, cmd, !!opts.remove));

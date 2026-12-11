@@ -4,6 +4,8 @@
 # Versions come from .release-please-manifest.json + release-please-config.json (0.x line: feat → minor).
 # Merging it tags the release, publishes to npm with provenance and moves the floating v0 tag
 # used by `uses: TomazAlexandre/gearness@v0` and `npx gearness@0`.
+# Pre-releases (a version with a hyphen, e.g. 1.0.0-rc.1, set with a `Release-As:` commit footer) are published on the
+# "next" dist-tag and do not move the floating tag, so `latest` and `@v1` stay on the stable release.
 name: release
 
 on:
@@ -21,6 +23,7 @@ jobs:
     outputs:
       released: ${{ steps.rp.outputs.release_created }}
       major: ${{ steps.rp.outputs.major }}
+      tag: ${{ steps.rp.outputs.tag_name }}
     steps:
       - id: rp
         uses: googleapis/release-please-action@v5
@@ -36,11 +39,23 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm ci
+      - run: npm run build
       - run: npm test
       # Trusted publishing needs npm >= 11.5.1; pin the npm 11 line explicitly. Provenance is attached automatically.
       - run: npm install -g npm@11
-      - run: npm publish --access public
+      # The packed tarball as a user receives it: types shipped, strict TypeScript consumer, public API snapshot, CLI runs.
+      - run: npm run check:package
+      - name: Publish to npm
+        env:
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          if [[ "$TAG" == *-* ]]; then
+            npm publish --access public --ignore-scripts --tag next
+          else
+            npm publish --access public --ignore-scripts
+          fi
       - name: Move floating major tag
+        if: ${{ !contains(needs.release-please.outputs.tag, '-') }}
         run: |
           git tag -f "v${{ needs.release-please.outputs.major }}"
           git push -f origin "v${{ needs.release-please.outputs.major }}"
